@@ -2,7 +2,7 @@
 
 > Automações de vendas, atendimento e operação para um negócio digital, construídas com **n8n**, **agente de IA** e **PostgreSQL/PostgREST (padrão Supabase)**, com um painel que mostra, em reais e em horas, **o impacto de cada automação**.
 
-![Painel de automações](docs/img/painel-visao-geral.png)
+![Demonstração do OpsPilot](docs/img/demo.gif)
 
 **Não faço automações soltas. Mapeio a operação, automatizo o que mais pesa, implanto com controle e provo o retorno.** Este projeto mostra esse ciclo de ponta a ponta numa empresa fictícia, a Escola Prisma Digital, que vende cursos online.
 
