@@ -1,0 +1,103 @@
+# OpsPilot - sobe tudo com:  docker compose up -d
+#   Painel:  http://localhost:8080
+#   n8n:     http://localhost:5678
+#   API:     http://localhost:3000
+name: opspilot
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: opspilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: America/Recife
+    volumes:
+      - ./db:/docker-entrypoint-initdb.d:ro
+      - dados_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d opspilot"]
+      interval: 5s
+      retries: 20
+
+  api:
+    image: postgrest/postgrest:v12.2.3
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:demo_authenticator@db:5432/opspilot
+      PGRST_DB_SCHEMAS: api
+      PGRST_DB_ANON_ROLE: web_anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_DB_MAX_ROWS: 500
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  n8n:
+    image: n8nio/n8n:1.88.0
+    depends_on: [api]
+    entrypoint: ["/bin/sh", "/opspilot/iniciar.sh"]
+    environment:
+      GENERIC_TIMEZONE: America/Recife
+      TZ: America/Recife
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      # Nós Code rodam no processo principal para poderem ler $env (decisão
+      # consciente para a demo; em produção, prefira credenciais do n8n + task runners)
+      N8N_RUNNERS_ENABLED: "false"
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      WEBHOOK_URL: http://localhost:5678/
+      N8N_INTERNAL_URL: http://localhost:5678
+      API_URL: http://api:3000
+      API_TOKEN: ${API_TOKEN}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: ${OPENAI_MODEL}
+      LIMIAR_CONFIANCA: ${LIMIAR_CONFIANCA}
+      WHATSAPP_API_URL: ${WHATSAPP_API_URL}
+      WHATSAPP_API_KEY: ${WHATSAPP_API_KEY}
+      FALHA_SIMULADA_PCT: ${FALHA_SIMULADA_PCT}
+    volumes:
+      - ./n8n/iniciar.sh:/opspilot/iniciar.sh:ro
+      - ./n8n/workflows:/opspilot/workflows:ro
+      - dados_n8n:/home/node/.n8n
+    ports:
+      - "127.0.0.1:5678:5678"
+
+  painel:
+    image: nginx:1.27-alpine
+    depends_on: [api]
+    volumes:
+      - ./dashboard:/usr/share/nginx/html:ro
+      - ./dashboard/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8080:80"
+
+  # Ferramentas (rodam sob demanda):
+  #   docker compose run --rm simulador
+  #   docker compose run --rm evals
+  simulador:
+    image: node:22-alpine
+    profiles: ["ferramentas"]
+    depends_on: [n8n]
+    working_dir: /app
+    environment:
+      N8N_URL: http://n8n:5678
+    volumes:
+      - ./scripts:/app/scripts:ro
+    command: ["node", "scripts/simular.mjs"]
+
+  evals:
+    image: node:22-alpine
+    profiles: ["ferramentas"]
+    depends_on: [n8n]
+    working_dir: /app
+    environment:
+      N8N_URL: http://n8n:5678
+    volumes:
+      - ./evals:/app/evals
+    command: ["node", "evals/rodar.mjs"]
+
+volumes:
+  dados_db:
+  dados_n8n:

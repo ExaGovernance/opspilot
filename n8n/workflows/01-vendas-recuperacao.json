@@ -1,0 +1,567 @@
+{
+  "id": "OpsPilotVendas01",
+  "name": "OpsPilot 01 - Vendas e recuperação",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 01 Vendas e recuperação\nWebhook da plataforma (Hotmart/Kiwify).\n- **Compra aprovada** → dispara o onboarding\n- **Pix/boleto expirado ou carrinho** → mensagem de recuperação, só com consentimento\n- Toda execução é registrada para medir impacto",
+        "width": 520,
+        "height": 190
+      },
+      "id": "05b41410-f9da-445e-a69c-5904ca354653",
+      "name": "Nota 05b4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "vendas",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "415fc11d-f387-4028-a2db-911d79cb95a3",
+      "name": "Webhook vendas",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "7a750eae-320f-4038-a0a5-c5c05457f311"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nó \"Validar payload\" - recusa eventos incompletos antes de tocar no banco\n// e marca o início da execução para medir a duração.\nconst EVENTOS = ['compra_aprovada', 'pix_expirado', 'boleto_expirado', 'carrinho_abandonado'];\n\nreturn $input.all().map((item) => {\n  const b = item.json.body || {};\n  const erros = [];\n  if (!b.external_id) erros.push('external_id ausente');\n  if (!EVENTOS.includes(b.evento)) erros.push(`evento inválido: ${b.evento}`);\n  if (!b.produto) erros.push('produto ausente');\n  if (typeof b.valor !== 'number' || b.valor < 0) erros.push('valor deve ser número >= 0');\n  if (!b.cliente || (!b.cliente.email && !b.cliente.telefone)) erros.push('cliente sem e-mail e sem telefone');\n  if (erros.length) throw new Error(`Payload inválido: ${erros.join('; ')}`);\n  return { json: { evento: b, _inicio: Date.now() } };\n});\n"
+      },
+      "id": "a6abbc0a-780f-40f7-a6f0-945293f5872d",
+      "name": "Validar payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/rpc/registrar_evento_venda",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: $json.evento }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "42505b13-43a5-414a-acce-b8b9db0c8b1e",
+      "name": "Registrar evento (RPC)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        280
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "39a49c95-6c9d-4ffe-a5c5-751c86b07cbc",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "recuperar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "recuperar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c08f1eba-1e01-4473-a36c-df23b31c2221",
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "onboarding",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "onboarding"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "outros"
+        }
+      },
+      "id": "9545fb4f-680d-486f-a04e-67468226c8a5",
+      "name": "Próxima ação",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nó \"Compor mensagem\" - texto de recuperação por tipo de evento.\n// Sempre identifica a escola e oferece a opção de sair (consentimento/LGPD).\nconst MODELOS = {\n  pix_expirado: (n, p) =>\n    `Oi, ${n}! Aqui é da Escola Prisma. O Pix da sua inscrição em ${p} expirou, mas sua vaga ainda está reservada. Quer que eu gere um novo código?`,\n  boleto_expirado: (n, p) =>\n    `Oi, ${n}! Aqui é da Escola Prisma. O boleto de ${p} venceu. Posso te enviar um novo ou, se preferir, o link para pagar no cartão?`,\n  carrinho_abandonado: (n, p) =>\n    `Oi, ${n}! Aqui é da Escola Prisma. Vi que você começou a inscrição em ${p} e não concluiu. Ficou alguma dúvida que eu possa responder?`,\n};\n\nreturn $input.all().map((item) => {\n  const d = item.json;\n  const primeiroNome = String(d.nome || '').split(' ')[0] || 'tudo bem';\n  const texto = MODELOS[d.evento](primeiroNome, d.produto) + '\\n\\nSe não quiser receber mensagens, responda SAIR.';\n  return { json: { ...d, mensagem: texto } };\n});\n"
+      },
+      "id": "fa669848-a5c4-469d-aaca-07891dd179a9",
+      "name": "Compor mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nó \"Enviar WhatsApp\"\n// - Com WHATSAPP_API_URL definido: envia de verdade (formato compatível com\n//   Evolution API / Z-API: POST { number, text }).\n// - Sem ele: modo simulação (o envio é só registrado no banco).\n// FALHA_SIMULADA_PCT permite testar o caminho de erro e o alerta no painel.\nconst saida = [];\nfor (const item of $input.all()) {\n  const d = item.json;\n  const pctFalha = Number($env.FALHA_SIMULADA_PCT || 0);\n  if (Math.random() * 100 < pctFalha) {\n    throw new Error('WhatsApp API indisponível (falha simulada)');\n  }\n  if ($env.WHATSAPP_API_URL) {\n    await this.helpers.httpRequest({\n      method: 'POST',\n      url: $env.WHATSAPP_API_URL,\n      headers: { apikey: $env.WHATSAPP_API_KEY || '', 'Content-Type': 'application/json' },\n      body: { number: d.telefone, text: d.mensagem },\n      json: true,\n      timeout: 15000,\n    });\n    saida.push({ json: { ...d, envio: 'whatsapp' } });\n  } else {\n    saida.push({ json: { ...d, envio: 'simulado' } });\n  }\n}\nreturn saida;\n"
+      },
+      "id": "dc9a9626-2105-4cd6-ab03-2b1e369abe8b",
+      "name": "Enviar WhatsApp",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/rpc/registrar_mensagem",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: { lead_id: $('Enviar WhatsApp').first().json.lead_id, direcao: 'saida', autor: 'automacao', conteudo: $('Enviar WhatsApp').first().json.mensagem, categoria: 'recuperacao' } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "b17a7795-0e0e-444c-ac30-ac5897732088",
+      "name": "Registrar mensagem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        20
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/rpc/registrar_execucao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: { automacao: 'vendas_recuperacao', status: 'sucesso', duracao_ms: Date.now() - $('Validar payload').first().json._inicio, referencia: $('Validar payload').first().json.evento.external_id, detalhe: { evento: $('Validar payload').first().json.evento.evento, envio: $('Enviar WhatsApp').first().json.envio } } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "028069b2-a4ec-45ac-a10c-22cb0b251bd0",
+      "name": "Registrar execução: sucesso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1580,
+        20
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'mensagem_enviada', acao: 'recuperar', envio: $('Enviar WhatsApp').first().json.envio }) }}",
+        "options": {}
+      },
+      "id": "eb953687-baa5-403f-a881-efed94f3b630",
+      "name": "Responder: recuperação",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1800,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/rpc/registrar_execucao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: { automacao: 'vendas_recuperacao', status: 'falha', duracao_ms: Date.now() - $('Validar payload').first().json._inicio, referencia: $('Validar payload').first().json.evento.external_id, detalhe: { erro: String($json.error || 'erro desconhecido') } } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "5e05d30b-e22b-49b3-adf9-62e5c9c9baca",
+      "name": "Registrar execução: falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'falha', erro: 'envio não concluído; registrado no painel para reprocessar' }) }}",
+        "options": {}
+      },
+      "id": "05ef0ecb-517a-4af7-a8c3-9e520d980981",
+      "name": "Responder: falha no envio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1580,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_INTERNAL_URL }}/webhook/onboarding",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "ec975078-6ea1-4ccf-a75f-dfb7b9ea310b",
+      "name": "Disparar onboarding",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        320
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'ok', acao: 'onboarding', recuperado: $('Registrar evento (RPC)').first().json.recuperado }) }}",
+        "options": {}
+      },
+      "id": "2fc3dfe6-b726-428e-ac12-d92cc35dae0b",
+      "name": "Responder: onboarding",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/rpc/registrar_execucao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: { automacao: 'vendas_recuperacao', status: 'ignorado', duracao_ms: Date.now() - $('Validar payload').first().json._inicio, referencia: $('Validar payload').first().json.evento.external_id, detalhe: { motivo: $json.acao } } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "82829407-afde-4811-ab8c-8b60d8d8fcae",
+      "name": "Registrar execução: ignorado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        500
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'ignorado', motivo: $('Registrar evento (RPC)').first().json.acao }) }}",
+        "options": {}
+      },
+      "id": "a5cf39b0-d30a-438b-a67f-a4c5aca06a21",
+      "name": "Responder: ignorado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'erro', erro: String($json.error) }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "657865da-ff9f-4233-a5dd-bcd2ee2a0f7b",
+      "name": "Responder: payload inválido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook vendas": {
+      "main": [
+        [
+          {
+            "node": "Validar payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar payload": {
+      "main": [
+        [
+          {
+            "node": "Registrar evento (RPC)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder: payload inválido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar evento (RPC)": {
+      "main": [
+        [
+          {
+            "node": "Próxima ação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Próxima ação": {
+      "main": [
+        [
+          {
+            "node": "Compor mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Disparar onboarding",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar execução: ignorado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compor mensagem": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Registrar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar execução: falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Registrar execução: sucesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar execução: sucesso": {
+      "main": [
+        [
+          {
+            "node": "Responder: recuperação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar execução: falha": {
+      "main": [
+        [
+          {
+            "node": "Responder: falha no envio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Disparar onboarding": {
+      "main": [
+        [
+          {
+            "node": "Responder: onboarding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar execução: ignorado": {
+      "main": [
+        [
+          {
+            "node": "Responder: ignorado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

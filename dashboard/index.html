@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpsPilot · Painel de automações</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="topo">
+  <div class="marca">
+    <div class="logo">◆</div>
+    <div>
+      <div class="titulo">OpsPilot</div>
+      <div class="sub">Escola Prisma Digital <span class="ficticia">empresa fictícia</span></div>
+    </div>
+  </div>
+  <nav class="abas">
+    <button class="aba ativa" data-aba="visao">Visão geral</button>
+    <button class="aba" data-aba="crm">Mini CRM</button>
+    <button class="aba" data-aba="atendimento">Atendimento</button>
+  </nav>
+  <div class="status">
+    <span id="pulso" class="pulso"></span>
+    <span id="atualizado">carregando…</span>
+  </div>
+</header>
+
+<main>
+  <!-- ============ VISÃO GERAL ============ -->
+  <section id="aba-visao" class="painel-aba ativa">
+    <div class="periodo">Impacto medido nos últimos 30 dias · atualiza a cada 10 s</div>
+    <div class="kpis" id="kpis"></div>
+
+    <div class="grade-2">
+      <div class="cartao">
+        <h3>Tempo economizado por dia <span class="dica">horas de trabalho manual evitadas</span></h3>
+        <div id="grafico" class="grafico"></div>
+        <div id="legenda" class="legenda"></div>
+      </div>
+      <div class="cartao">
+        <h3>Funil de recuperação de vendas</h3>
+        <div id="funil"></div>
+      </div>
+    </div>
+
+    <div class="cartao">
+      <h3>Saúde das automações</h3>
+      <table class="tabela" id="tab-automacoes"></table>
+    </div>
+
+    <div class="cartao">
+      <h3>Falhas recentes <span class="dica">para agir antes que vire problema</span></h3>
+      <div id="falhas"></div>
+    </div>
+  </section>
+
+  <!-- ============ CRM ============ -->
+  <section id="aba-crm" class="painel-aba">
+    <div class="filtros">
+      <input id="busca" type="search" placeholder="Buscar por nome…">
+      <select id="filtro-status">
+        <option value="">Todos os status</option>
+        <option value="novo">Novo</option>
+        <option value="em_recuperacao">Em recuperação</option>
+        <option value="cliente">Cliente</option>
+        <option value="perdido">Perdido</option>
+      </select>
+      <span class="dica">E-mail e telefone mascarados (LGPD)</span>
+    </div>
+    <div class="grade-crm">
+      <div class="cartao"><table class="tabela" id="tab-leads"></table></div>
+      <div class="cartao" id="linha-tempo"><div class="vazio">Selecione um lead para ver as interações</div></div>
+    </div>
+  </section>
+
+  <!-- ============ ATENDIMENTO ============ -->
+  <section id="aba-atendimento" class="painel-aba">
+    <div class="grade-2">
+      <div class="cartao">
+        <h3>Mensagens por categoria <span class="dica">resolvidas pela IA × por humano</span></h3>
+        <div id="categorias"></div>
+      </div>
+      <div class="cartao">
+        <h3>Fila humana <span class="dica">casos sensíveis ou de baixa confiança</span></h3>
+        <div id="fila"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="rodape">
+  OpsPilot · demonstração de portfólio · n8n + PostgreSQL/PostgREST + agente de IA
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

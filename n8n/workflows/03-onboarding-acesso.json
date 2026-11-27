@@ -1,0 +1,255 @@
+{
+  "id": "OpsPilotOnboard3",
+  "name": "OpsPilot 03 - Onboarding e acesso",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 03 Onboarding e acesso\nChamado pelo fluxo 01 a cada compra aprovada.\nLibera o acesso na área de membros e envia boas-vindas em segundos (antes: ~5 h).",
+        "width": 520,
+        "height": 150
+      },
+      "id": "8e315f7b-742a-4949-ac6f-7f99b42af4e8",
+      "name": "Nota 8e31",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "onboarding",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "4d1c3707-337e-42bc-aa7d-388030e4cbb8",
+      "name": "Webhook onboarding",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "c7b9a357-1c76-4a0a-a996-2f1173ec60e0"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nó \"Liberar acesso\" - simula a API da área de membros (Hotmart Club,\n// Memberkit, etc.) e gera o link de primeiro acesso.\nconst saida = [];\nfor (const item of $input.all()) {\n  const d = item.json.body || item.json;\n  if (!d.order_id || !d.lead_id) throw new Error('order_id e lead_id são obrigatórios');\n  const pctFalha = Number($env.FALHA_SIMULADA_PCT || 0);\n  if (Math.random() * 100 < pctFalha) throw new Error('timeout na API da área de membros (falha simulada)');\n\n  const token = Math.random().toString(36).slice(2, 10);\n  const primeiroNome = String(d.nome || '').split(' ')[0] || 'aluno(a)';\n  saida.push({\n    json: {\n      ...d,\n      _inicio: Date.now(),\n      link_acesso: `https://membros.escolaprisma.example/primeiro-acesso/${token}`,\n      mensagem:\n        `Bem-vindo(a) à Escola Prisma, ${primeiroNome}! Seu acesso a ${d.produto} já está liberado. ` +\n        `Crie sua senha aqui: https://membros.escolaprisma.example/primeiro-acesso/${token}`,\n    },\n  });\n}\nreturn saida;\n"
+      },
+      "id": "ed275db2-c075-4e4f-a046-a979bfd14676",
+      "name": "Liberar acesso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/rpc/registrar_mensagem",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: { lead_id: $json.lead_id, direcao: 'saida', autor: 'automacao', conteudo: $json.mensagem, categoria: 'onboarding' } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "6a34b816-bcb3-4ff3-a8d0-ada268fbb771",
+      "name": "Registrar boas-vindas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/rpc/registrar_execucao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: { automacao: 'onboarding_acesso', status: 'sucesso', duracao_ms: Date.now() - $('Liberar acesso').first().json._inicio, referencia: 'pedido-' + $('Liberar acesso').first().json.order_id, detalhe: { produto: $('Liberar acesso').first().json.produto } } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "271daa16-1a18-43ac-a12d-d1512d6e7063",
+      "name": "Registrar execução: sucesso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'acesso_liberado', link: $('Liberar acesso').first().json.link_acesso }) }}",
+        "options": {}
+      },
+      "id": "98b67172-4ae3-47e6-ac67-93769917af31",
+      "name": "Responder: acesso liberado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/rpc/registrar_execucao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: { automacao: 'onboarding_acesso', status: 'falha', referencia: 'pedido-' + ($('Webhook onboarding').first().json.body.order_id || '?'), detalhe: { erro: String($json.error || 'erro desconhecido') } } }) }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "f5ac0562-6fa4-4d33-ad87-cf07deafd928",
+      "name": "Registrar execução: falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        420
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'falha', erro: 'acesso não liberado; registrado no painel' }) }}",
+        "options": {
+          "responseCode": 502
+        }
+      },
+      "id": "5467d462-0987-49b3-add7-8e0c8a5157d9",
+      "name": "Responder: falha",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook onboarding": {
+      "main": [
+        [
+          {
+            "node": "Liberar acesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Liberar acesso": {
+      "main": [
+        [
+          {
+            "node": "Registrar boas-vindas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar execução: falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar boas-vindas": {
+      "main": [
+        [
+          {
+            "node": "Registrar execução: sucesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar execução: sucesso": {
+      "main": [
+        [
+          {
+            "node": "Responder: acesso liberado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar execução: falha": {
+      "main": [
+        [
+          {
+            "node": "Responder: falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  },
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}
